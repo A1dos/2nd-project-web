@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23123A5E'/%3E%3Cpath d='M7 12h17l-5-5M25 20H8l5 5' fill='none' stroke='%23A8E6CF' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>Currency Converter</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:Roboto,Arial,sans-serif}
+body{min-height:100vh;display:grid;place-items:center;background:#F0F1F5;padding:12px}
+.card{width:294px;background:#123A5E;color:#fff;border-radius:10px;padding:18px 16px 16px;box-shadow:0 14px 30px rgba(0,0,0,.18)}
+h1{font-size:20px;letter-spacing:2.2px;white-space:nowrap;border-bottom:1px solid #fff;padding-bottom:6px;margin-bottom:15px}
+label{display:block;font-size:8px;font-weight:700;margin-bottom:6px}
+input,.box{height:34px;background:#fff;border:0;border-radius:5px}
+input{width:100%;padding:0 9px;font-size:12px;font-weight:700;color:#1d3461;margin-bottom:11px}
+.row{display:flex;align-items:flex-end;justify-content:space-between}
+.box{width:112px;display:flex;align-items:center;padding-left:7px}
+.box img{width:20px;height:13px;margin-right:5px}
+.box{position:relative}
+.box b{flex:1;display:flex;justify-content:space-between;padding-right:9px;font-size:11px;font-weight:500;color:#222}
+.box b::after{content:"⌄";color:#777}
+select{position:absolute;inset:0;width:100%;opacity:0;font-size:12px;cursor:pointer}
+.box:focus-within{outline:2px solid #A8E6CF;outline-offset:2px}
+#date{font-size:8px;text-align:center;opacity:.75;margin-top:8px;min-height:10px}
+#swap{width:25px;height:24px;margin-bottom:5px;border:0;border-radius:6px;background:#fff;color:#123A5E;font-size:19px;font-weight:700;line-height:1;cursor:pointer}
+#result{font-size:8px;font-weight:700;margin:14px 3px 18px;min-height:10px}
+#get{width:100%;height:32px;border:0;border-radius:5px;background:#A8E6CF;color:#111;font-size:10px;font-weight:700;cursor:pointer}
+:focus-visible{outline:2px solid #A8E6CF;outline-offset:2px}
+#theme{position:fixed;top:12px;right:12px;width:36px;height:36px;border:0;border-radius:50%;background:#123A5E;color:#fff;font-size:18px;cursor:pointer}
+body.dark{background:#0F1216;color-scheme:dark}
+.dark .card{background:#1B222C}
+.dark input,.dark .box{background:#2A3441;color:#fff}
+.dark .box b,.dark #swap{color:#fff}
+.dark #swap{background:#2A3441}
+.dark #theme{background:#2A3441}
+.card{position:relative}
+.box{cursor:pointer}
+.box select{display:none}
+#picker{position:absolute;inset:0;background:inherit;background-color:#123A5E;border-radius:10px;padding:16px;display:flex;flex-direction:column}
+#picker[hidden]{display:none}
+#search{flex:none}
+#list{flex:1;overflow-y:auto}
+#list button{display:block;width:100%;text-align:left;padding:8px;border:0;border-bottom:1px solid #ffffff33;background:none;color:#fff;font-size:12px;cursor:pointer}
+#list button:hover{background:#ffffff22}
+.dark #picker{background-color:#1B222C}
+</style>
+</head>
+<body>
+<button id="theme" aria-label="Переключить тему">🌙</button>
+<main class="card">
+  <h1>CURRENCY CONVERTER</h1>
+  <label for="amount">ENTER AMOUNT</label>
+  <input id="amount" type="number" min="0" step="any" value="1">
+  <div class="row">
+    <div><label for="from">FROM</label><div class="box"><img alt=""><select id="from"></select><b></b></div></div>
+    <button id="swap" aria-label="Swap currencies">⟳</button>
+    <div><label for="to">TO</label><div class="box"><img alt=""><select id="to"></select><b></b></div></div>
+  </div>
+  <p id="result" aria-live="polite">Loading...</p>
+  <button id="get">GET EXCHANGE RATE</button>
+  <p id="date"></p>
+  <div id="picker" hidden>
+    <input id="search" type="search" placeholder="Поиск: USD или доллар" autocomplete="off">
+    <div id="list"></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const from = $("from"), to = $("to"), result = $("result");
+let rates, target;
+const popular = ["USD", "EUR", "RUB", "KGS", "KZT", "CNY", "GBP", "TRY", "UZS", "INR"];
+const rank = code => popular.includes(code) ? popular.indexOf(code) : popular.length;
+const names = new Intl.DisplayNames(["ru"], { type: "currency" });
+
+// запоминаем выбранные валюты
+function save() {
+  try { localStorage.setItem("pair", from.value + "," + to.value); } catch {}
+}
+function saved() {
+  try { return localStorage.getItem("pair")?.split(",") || []; } catch { return []; }
+}
+
+function flags() {
+  for (const s of [from, to]) {
+    s.nextElementSibling.textContent = s.value;
+    s.previousElementSibling.src = `https://flagcdn.com/w40/${s.value.slice(0, 2).toLowerCase()}.png`;
+  }
+}
+
+function show() {
+  const amount = Number($("amount").value);
+  if (!(amount > 0)) { result.textContent = "Enter an amount greater than 0"; return; }
+  const value = amount / rates[from.value] * rates[to.value];
+  result.textContent = `${amount} ${from.value} = ${+value.toFixed(value < 1 ? 4 : 2)} ${to.value}`;
+}
+
+async function load() {
+  result.textContent = "Loading...";
+  try {
+    const data = await (await fetch("https://open.er-api.com/v6/latest/USD")).json();
+    if (data.result !== "success") throw new Error();
+    if (!rates) {
+      for (const code of Object.keys(data.rates).sort((x, y) => rank(x) - rank(y))) {
+        const label = `${code}, ${names.of(code)}`;
+        from.add(new Option(label, code));
+        to.add(new Option(label, code));
+      }
+      const [a, b] = saved();
+      from.value = a in data.rates ? a : "INR";
+      to.value = b in data.rates ? b : "USD";
+      flags();
+    }
+    rates = data.rates;
+    $("date").textContent = "Курс обновлён: " +
+      new Date(data.time_last_update_unix * 1000).toLocaleDateString("ru-RU");
+    show();
+  } catch {
+    result.textContent = "No connection. Press the button to retry";
+  }
+}
+
+from.onchange = to.onchange = () => { flags(); save(); show(); };
+$("swap").onclick = () => {
+  if (!rates) return;
+  [from.value, to.value] = [to.value, from.value];
+  flags();
+  save();
+  show();
+};
+$("get").onclick = load;
+load();
+
+// список валют с поиском
+function fill() {
+  const q = $("search").value.trim().toLowerCase();
+  const found = [...target.options].filter(o => o.text.toLowerCase().includes(q));
+  $("list").replaceChildren(...found.map(o => {
+    const b = document.createElement("button");
+    b.textContent = o.text;
+    b.onclick = () => {
+      target.value = o.value;
+      $("picker").hidden = true;
+      target.onchange();
+    };
+    return b;
+  }));
+  if (!found.length) $("list").textContent = "Ничего не найдено";
+}
+function openPicker(select) {
+  if (!rates) return;
+  target = select;
+  $("search").value = "";
+  $("picker").hidden = false;
+  fill();
+  $("list").scrollTop = 0;
+  $("search").focus();
+}
+for (const s of [from, to]) {
+  const box = s.parentElement;
+  box.tabIndex = 0;
+  box.setAttribute("role", "button");
+  box.onclick = () => openPicker(s);
+  box.onkeydown = e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(s); }
+  };
+}
+$("search").oninput = fill;
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("picker").hidden = true; });
+document.addEventListener("click", e => {
+  if (!e.target.closest("#picker, .box, label")) $("picker").hidden = true;
+});
+
+// тёмная тема
+function theme(dark) {
+  document.body.classList.toggle("dark", dark);
+  $("theme").textContent = dark ? "☀️" : "🌙";
+}
+try { theme(localStorage.getItem("theme") === "dark"); } catch {}
+$("theme").onclick = () => {
+  const dark = !document.body.classList.contains("dark");
+  theme(dark);
+  try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch {}
+};
+</script>
+<p style="position:fixed;bottom:6px;right:8px;font-size:10px;color:#777"><a href="https://www.exchangerate-api.com" style="color:inherit">Rates By Exchange Rate API</a></p>
+</body>
+</html>
